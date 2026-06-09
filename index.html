@@ -1,0 +1,58 @@
+<!doctype html>
+<html>
+	<head>
+		<meta charset="utf-8" />
+		<title>vite preview SSE + HTTP/2 bug repro</title>
+		<style>
+			body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+			button { padding: 0.5rem 1rem; margin-right: 0.5rem; font-size: 1rem; }
+			pre { background: #f4f4f4; padding: 1rem; border-radius: 4px; min-height: 4rem; }
+			.bad { color: #c00; font-weight: bold; }
+			.good { color: #060; font-weight: bold; }
+		</style>
+	</head>
+	<body>
+		<h1>vite preview SSE + HTTP/2 bug repro</h1>
+		<ol>
+			<li>Click <b>Open SSE</b></li>
+			<li>Wait ~2 seconds (a few SSE events stream)</li>
+			<li>Click <b>Fetch /data</b></li>
+			<li>Watch DevTools Network: <code>/data</code> sits <span class="bad">pending for 10-30s</span></li>
+			<li>Expected: <code>/data</code> resolves in <span class="good">single-digit ms</span> (verified by enabling the workaround in <code>vite.config.ts</code>)</li>
+		</ol>
+		<button id="open">Open SSE</button>
+		<button id="nav">Fetch /data</button>
+		<pre id="log"></pre>
+		<script type="module">
+			const logEl = document.getElementById("log");
+			const log = (msg) => {
+				logEl.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+			};
+			let abort;
+			document.getElementById("open").onclick = async () => {
+				abort = new AbortController();
+				log("opening SSE...");
+				try {
+					const r = await fetch("/sse", { signal: abort.signal });
+					const reader = r.body.getReader();
+					let n = 0;
+					while (true) {
+						const { done } = await reader.read();
+						if (done) break;
+						log(`SSE event ${++n}`);
+					}
+				} catch (e) {
+					log(`SSE aborted: ${e.name}`);
+				}
+			};
+			document.getElementById("nav").onclick = async () => {
+				abort?.abort();
+				const t0 = performance.now();
+				log("fetching /data...");
+				const r = await fetch("/data");
+				await r.json();
+				log(`/data resolved in ${Math.round(performance.now() - t0)}ms`);
+			};
+		</script>
+	</body>
+</html>
